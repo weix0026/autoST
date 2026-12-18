@@ -1,5 +1,5 @@
 """The whole chain on small made-up crops, no data download:
-crops -> train (1 epoch) -> evaluate -> figures."""
+crops -> train (1 epoch) -> evaluate -> ablation -> figures."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -51,7 +51,7 @@ def cfg(tmp_path_factory):
 
 def test_whole_chain(cfg, monkeypatch):
     import torch
-    from autost import evaluate, figures, train
+    from autost import ablation, evaluate, figures, train
     from autost.data import Crops
 
     ds = Crops(cfg)
@@ -67,6 +67,13 @@ def test_whole_chain(cfg, monkeypatch):
     evaluate.main(["--folds", "1"])
     pf = pd.read_csv(cfg.data_path("evaluation") / "per_fold.csv")
     assert set(pf["region"]) == {"spread", "front_band"} and pf["test_fires"].iloc[0] == 1
+
+    ablation.main(["--folds", "1"])
+    ab = pd.read_csv(cfg.data_path("evaluation") / "ablation_per_fold.csv")
+    assert set(ab["scenario"]) == set(ablation.SCENARIOS) and len(ab) == 2 * len(ablation.SCENARIOS)
+    orig = ab[(ab.scenario == "original") & (ab.region == "spread")].iloc[0]
+    ref = pf[pf.region == "spread"].iloc[0]
+    assert abs(orig["f1"] - ref["f1"]) < 1e-9 and abs(orig["auc"] - ref["auc"]) < 1e-9
 
     figures.main(["--only", "3,4,6,8"])
     out = cfg.data_path("figures")
