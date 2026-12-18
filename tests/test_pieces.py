@@ -80,3 +80,28 @@ def test_group_totals_add_up_channel_attributions():
         expect = sum(0.01 * (names.index(c) + 1) for c in chans)
         assert abs(out.loc[g, "fold1"] - expect) < 1e-9
         assert abs(out.loc[g, "fold2"] - 2 * expect) < 1e-9
+
+
+def test_integrated_gradients_add_up_to_the_spread_region_logit_change():
+    """All channel attributions sum to the mean change in a spread-region
+    cell's logit from the all-zero input (completeness), static and daily
+    channels on one scale."""
+    import torch
+    from torch.utils.data import DataLoader, TensorDataset
+    from autost.evaluate import integrated_gradients
+    from autost.model import FireSpreadAutoSTNet
+
+    torch.manual_seed(0)
+    S, D, T, H = 33, 18, 3, 64
+    model = FireSpreadAutoSTNet(static_channels=S, dynamic_channels=D, t_sequence=T, fusion="input").eval()
+    xs = torch.rand(2, S, H, H)
+    xd = torch.rand(2, T, D, H, H)
+    xd[:, :, 0] = 0
+    xd[:, -1, 0, 20:40, 20:40] = 1                      # day-t fire: a burning block
+    ds = TensorDataset(xs, xd, torch.zeros(2, 1, H, H))
+    dl = DataLoader(ds, batch_size=2)
+    loader = (((s, d), y) for s, d, y in dl)
+    a_s, a_d, delta = integrated_gradients(model, loader, torch.device("cpu"), 128, 2, return_check=True)
+    total = float(a_s.sum() + a_d.sum())
+    # the Riemann sum converges slowly through ReLUs: 5.6% off at 12 steps, 3.3% at 128, 1.5% at 512
+    assert abs(total - delta) < 0.05 * max(abs(delta), 1e-3), (total, delta)

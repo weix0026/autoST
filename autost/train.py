@@ -148,6 +148,11 @@ def train_fold(cfg, fold: int, epochs=None, max_crops=None, fresh=False, device=
     start, best_f1, since_best = 0, -1.0, 0
     if last_path.exists() and not fresh:
         st = torch.load(last_path, map_location=device, weights_only=False)
+        if st.get("config") is not None and st["config"] != cfg.model:
+            raise SystemExit(f"{last_path} was saved with different settings (configs/autost.yaml or "
+                             f"the fold table changed). Use --fresh, or delete the fold's files.")
+        if st.get("train_fires") is not None and list(st["train_fires"]) != list(train_f):
+            raise SystemExit(f"{last_path} was saved with different training fires. Use --fresh.")
         if (st.get("max_crops"), st.get("epochs")) != (max_crops, epochs):
             raise SystemExit(f"{last_path} was saved by a run with max_crops={st.get('max_crops')}, "
                              f"epochs={st.get('epochs')}; this run has max_crops={max_crops}, "
@@ -155,9 +160,10 @@ def train_fold(cfg, fold: int, epochs=None, max_crops=None, fresh=False, device=
         model.load_state_dict(st["model"]); opt.load_state_dict(st["optimizer"])
         sched.load_state_dict(st["scheduler"]); scaler.load_state_dict(st["scaler"])
         start, best_f1, since_best = st["epoch"] + 1, st["best_f1"], st["since_best"]
-        torch.set_rng_state(st["rng_cpu"]); train_dl.generator.set_state(st["rng_loader"])
+        # random-number states are CPU byte tensors whatever device the checkpoint was mapped to
+        torch.set_rng_state(st["rng_cpu"].cpu()); train_dl.generator.set_state(st["rng_loader"].cpu())
         if torch.cuda.is_available() and st.get("rng_cuda") is not None:
-            torch.cuda.set_rng_state_all(st["rng_cuda"])
+            torch.cuda.set_rng_state_all([s.cpu() for s in st["rng_cuda"]])
         print(f"  resumed after epoch {start}", flush=True)
     elif fresh or not log_path.exists():
         with open(log_path, "w", newline="") as f:
@@ -192,7 +198,8 @@ def train_fold(cfg, fold: int, epochs=None, max_crops=None, fresh=False, device=
         torch.save({"model": model.state_dict(), "optimizer": opt.state_dict(),
                     "scheduler": sched.state_dict(), "scaler": scaler.state_dict(),
                     "epoch": epoch, "best_f1": best_f1, "since_best": since_best,
-                    "max_crops": max_crops, "epochs": epochs,
+                    "max_crops": max_crops, "epochs": epochs, "config": cfg.model,
+                    "train_fires": list(train_f),
                     "rng_cpu": torch.get_rng_state(), "rng_loader": train_dl.generator.get_state(),
                     "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None},
                    last_path)

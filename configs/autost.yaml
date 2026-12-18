@@ -34,7 +34,7 @@ model:
 training:
   out_dir: "models"
   name: "autost"
-  epochs: 15                 # the study used 100; the published models' best epochs were 7-15
+  epochs: 15                 # as in the paper; the published models' best epochs were 7-15
   batch_size: 16
   lr: 1.0e-4
   weight_decay: 0.0
@@ -58,4 +58,4 @@ evaluation:
   band_k: 3                  # "active front" = unburned cells within 3 cells of day t's fire
   attribution: false         # Integrated Gradients per channel (slow)
   ig_crops: 600
-  ig_steps: 12
+  ig_steps: 64

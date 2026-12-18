@@ -12,7 +12,8 @@ Writes to <data_root>/evaluation/:
     pooled.csv          all test folds pooled cell by cell (every fire tested exactly once)
     summary.csv         mean and standard deviation over folds
     sweep.csv           every fold at every threshold
-    attribution_*.csv   Integrated Gradients per channel (with --attribution)
+    attribution_*.csv   Integrated Gradients per channel (with --attribution); attribution_check.csv
+                        compares their sum with the logit change they explain
 """
 from __future__ import annotations
 
@@ -61,29 +62,47 @@ def predict_counters(model, loader, device, band_k):
     return spread_c, band_c
 
 
-def integrated_gradients(model, loader, device, steps, max_crops):
-    """Mean IG attribution per channel over spread-region cells (zero baseline)."""
+def integrated_gradients(model, loader, device, steps, max_crops, return_check=False):
+    """Integrated Gradients per channel, zero baseline.
+
+    The explained quantity is the summed predicted logit of the spread-region
+    cells (cells not burning on day t; the region the scores use). A channel's
+    attribution sums its contributions over every input cell and, for a daily
+    channel, over all input days, and is divided by the number of spread-region
+    cells. The attributions of all channels therefore add up (up to the
+    Riemann-sum error of `steps`) to the mean change in a spread-region cell's
+    logit between the all-zero input and the real input, and static and daily
+    channels are on the same scale. With return_check=True the function also
+    returns that mean logit change, to test the sum.
+    """
     s_sum = d_sum = None
-    count, seen = 0.0, 0
+    count, seen, delta = 0.0, 0, 0.0
     for (xs, xd), _ in loader:
         if seen >= max_crops:
             break
         xs, xd = xs.to(device), xd.to(device)
+        spread = (xd[:, -1, 0] == 0).float()                         # (B,H,W): fixed by the real input
         gs, gd = torch.zeros_like(xs), torch.zeros_like(xd)
         for a in torch.linspace(1.0 / steps, 1.0, steps, device=device):
             s = (a * xs).requires_grad_(True)
             d = (a * xd).requires_grad_(True)
             model.zero_grad(set_to_none=True)
-            model(s, d).sum().backward()
+            (model(s, d)[:, 0] * spread).sum().backward()
             gs += s.grad.detach(); gd += d.grad.detach()
-        spread = (xd[:, -1, 0] == 0).float()                         # (B,H,W)
-        a_s = (xs * gs / steps * spread[:, None]).sum(dim=(0, 2, 3))
-        a_d = (xd * gd / steps * spread[:, None, None]).sum(dim=(0, 1, 3, 4))
+        a_s = (xs * gs / steps).sum(dim=(0, 2, 3))                   # every cell
+        a_d = (xd * gd / steps).sum(dim=(0, 1, 3, 4))                # every cell and input day
         s_sum = a_s if s_sum is None else s_sum + a_s
         d_sum = a_d if d_sum is None else d_sum + a_d
-        count += float(spread.sum()) * 1.0
+        if return_check:
+            with torch.no_grad():
+                f1 = (model(xs, xd)[:, 0] * spread).sum()
+                f0 = (model(torch.zeros_like(xs), torch.zeros_like(xd))[:, 0] * spread).sum()
+            delta += float(f1 - f0)
+        count += float(spread.sum())
         seen += xs.shape[0]
-    return (s_sum / max(count, 1)).cpu().numpy(), (d_sum / max(count * xd.shape[1], 1)).cpu().numpy()
+    n = max(count, 1.0)
+    out = ((s_sum / n).cpu().numpy(), (d_sum / n).cpu().numpy())
+    return out + (delta / n,) if return_check else out
 
 
 def _row(fold, region, counter, thr, extra=None):
@@ -116,7 +135,7 @@ def main(argv=None):
     man = manifest(cfg)
     table = FO.load(cfg)
 
-    per_fold, sweep, attr = [], [], []
+    per_fold, sweep, attr, checks = [], [], [], []
     pooled_s, pooled_b = Counter(), Counter()
     for k in folds:
         path = models / f"{cfg.model['training']['name']}_fold{k}.pt"
@@ -142,7 +161,10 @@ def main(argv=None):
             rng = np.random.default_rng(int(cfg.model["seed"]) + 1000 + k)
             idx = np.sort(rng.choice(len(ds), min(len(ds), int(ev["ig_crops"])), replace=False))
             ig_dl = DataLoader(Subset(ds, idx.tolist()), batch_size=8, shuffle=False)
-            s_attr, d_attr = integrated_gradients(model, ig_dl, device, int(ev["ig_steps"]), len(idx))
+            s_attr, d_attr, delta = integrated_gradients(model, ig_dl, device, int(ev["ig_steps"]), len(idx),
+                                                         return_check=True)
+            checks.append({"fold": k, "crops": len(idx), "sum_of_attributions": float(s_attr.sum() + d_attr.sum()),
+                           "logit_change": delta})
             attr += [{"fold": k, "kind": "static", "channel": c, "attribution": float(v)}
                      for c, v in zip(ck["static_names"], s_attr)]
             attr += [{"fold": k, "kind": "dynamic", "channel": c, "attribution": float(v)}
@@ -177,6 +199,8 @@ def main(argv=None):
         ad.to_csv(out / "attribution_per_fold.csv", index=False)
         ad.groupby(["kind", "channel"])["attribution"].agg(["mean", "std"]).reset_index() \
           .sort_values("mean", key=np.abs, ascending=False).to_csv(out / "attribution_summary.csv", index=False)
+        # completeness: the attributions should add up to the mean spread-region logit change
+        pd.DataFrame(checks).to_csv(out / "attribution_check.csv", index=False)
     print("\nmean over folds (spread region, chosen thresholds):")
     print(summ.loc[["spread"]].T.to_string())
     print("\npooled over all test fires:")

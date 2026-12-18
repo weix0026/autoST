@@ -3,7 +3,8 @@
     python -m autost.groups      -> <data_root>/evaluation/attribution_groups.csv
 
 Integrated Gradients is additive: the attributions of all channels sum to the
-difference between the predicted logit and the baseline logit. The attribution
+difference between the predicted logit and the baseline logit (here the mean
+logit of a spread-region cell, see evaluate.integrated_gradients). The attribution
 of a group of channels is therefore the sum of its channels' attributions, and
 that total does not depend on how the model divides credit among correlated
 members (e.g. temperature and VPD, r = 0.89; canopy cover and bulk density,

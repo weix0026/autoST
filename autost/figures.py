@@ -422,7 +422,7 @@ def fig_attribution(cfg, out):
     ax.set_yticks(range(len(g))); ax.set_yticklabels(g.index)
     ax.axvline(0, color="k", ls="--", lw=0.8)
     ax.grid(axis="x", alpha=0.4)
-    ax.set_xlabel("Integrated Gradients attribution (spread-region mean, logit units)")
+    ax.set_xlabel("Integrated Gradients attribution (logit units per spread-region cell)")
     ax.set_title(f"Per-channel attribution across {ad['fold'].nunique()} folds (test crops; bars = mean, "
                  "whiskers = 1 sd)", fontsize=10)
     return _save(fig, out, "fig07_attribution")

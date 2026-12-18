@@ -62,6 +62,10 @@ def test_whole_chain(cfg, monkeypatch):
     assert best["validation_fold"] == 2 and 0.0 <= best["threshold"] <= 1.0
     log = pd.read_csv(cfg.data_path("models") / "autost_fold1_log.csv")
     assert len(log) == 1
+    if torch.cuda.is_available():
+        # resuming on the GPU from a saved run restores the random-number states
+        again = train.train_fold(cfg, 1, epochs=1, device=torch.device("cuda"))
+        assert again["validation_fold"] == 2
 
     monkeypatch.setattr(C, "load", lambda *a, **k: cfg)
     evaluate.main(["--folds", "1"])

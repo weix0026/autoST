@@ -3,7 +3,8 @@ channel and spatial attention on the skip connections. The map layers that do
 not change by day are repeated for each input day and stacked onto the daily
 layers before the first convolution (fusion="input", the published models).
 fusion="bottleneck" is the study's first design: a separate 2-D path for the
-map layers, added at the 4 x 4 bottleneck (it scored lower on every test fold).
+map layers, added at the 4 x 4 bottleneck. Both designs were trained on the
+same folds; the paper reports how input fusion was chosen.
 
     x_static  (B, S, H, W)
     x_dynamic (B, T, D, H, W)
