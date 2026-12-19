@@ -1,5 +1,5 @@
 """The whole chain on small made-up crops, no data download:
-crops -> train (1 epoch) -> evaluate -> ablation -> figures."""
+crops -> train (1 epoch) -> evaluate -> ablation -> review checks -> figures."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -51,7 +51,7 @@ def cfg(tmp_path_factory):
 
 def test_whole_chain(cfg, monkeypatch):
     import torch
-    from autost import ablation, evaluate, figures, train
+    from autost import ablation, evaluate, figures, review_checks, train
     from autost.data import Crops
 
     ds = Crops(cfg)
@@ -78,6 +78,14 @@ def test_whole_chain(cfg, monkeypatch):
     orig = ab[(ab.scenario == "original") & (ab.region == "spread")].iloc[0]
     ref = pf[pf.region == "spread"].iloc[0]
     assert abs(orig["f1"] - ref["f1"]) < 1e-9 and abs(orig["auc"] - ref["auc"]) < 1e-9
+
+    review_checks.main(["--folds", "1"])
+    gp = pd.read_csv(cfg.data_path("evaluation") / "gap_per_fold.csv")
+    allg = gp[(gp.gap == "all") & (gp.region == "spread")].iloc[0]
+    assert abs(allg["f1"] - ref["f1"]) < 1e-9 and abs(allg["auc"] - ref["auc"]) < 1e-9
+    bl = pd.read_csv(cfg.data_path("evaluation") / "distance_baseline.csv")
+    assert set(bl["version"]) == {"one_d", "d_per_gap"} and bl["f1"].between(0, 1).all()
+    assert (cfg.data_path("evaluation") / "gap_summary.csv").exists()
 
     figures.main(["--only", "3,4,6,8"])
     out = cfg.data_path("figures")

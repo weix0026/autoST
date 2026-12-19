@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autost-fire-spread"
-version = "1.1.0"
+version = "1.2.0"
 description = "AutoST: next-day wildfire spread from daily perimeters, terrain, fuels and weather -- training and evaluation from published crops"
 readme = "README.md"
 requires-python = ">=3.10"

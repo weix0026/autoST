@@ -6,6 +6,7 @@ import pytest
 from autost import channels as CH
 from autost import folds as FO
 from autost.metrics import Counter, auc_exact, front_band, scores_from_counts
+from autost import review_checks as RC
 
 
 def test_every_channel_is_between_0_and_1_at_landfire_maxima():
@@ -58,6 +59,28 @@ def test_pooled_counter_matches_exact_scores():
     exact = scores_from_counts((pred & t).sum(), (pred & ~t).sum(), (~pred & t).sum(), (~pred & ~t).sum())
     assert c.scores(0.5)["f1"] == pytest.approx(exact["f1"])
     assert c.auc() == pytest.approx(auc_exact(p, t), abs=2e-3)
+
+
+def test_distance_rule_counts_and_auc():
+    rng = np.random.default_rng(1)
+    fire = np.zeros((3, 40, 40), bool)
+    fire[0, 18:22, 18:22] = True
+    fire[1, 0:5, :] = True                                        # crop 2 has no fire: all in the last bin
+    b = RC.distance_bins(fire)
+    assert b[0, 20, 20] == 0 and b[0, 20, 25] == 4 and (b[2] == RC.NB - 1).all()
+    t = (rng.random(fire.shape) < np.exp(-b / 5.0)).astype(np.float32)
+    h = RC.DistanceCounter()
+    for j in range(3):
+        h.add(b[j], t[j], ~fire[j])
+    m, tt, bb = ~fire, t > 0.5, b
+    for d in (1, 4, 10):
+        pred = bb <= d
+        exact = scores_from_counts((pred & tt & m).sum(), (pred & ~tt & m).sum(),
+                                   (~pred & tt & m).sum(), (~pred & ~tt & m).sum())
+        assert h.scores(d)["f1"] == pytest.approx(exact["f1"])
+    assert h.auc() == pytest.approx(auc_exact(-bb[m].astype(float), tt[m]))
+    assert 1 <= h.best_d() <= RC.D_MAX
+    assert [RC.gap_class(x) for x in (1, 2, 3, 58)] == ["1", "2", "3+", "3+"]
 
 
 def test_front_band():

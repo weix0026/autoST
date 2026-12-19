@@ -47,6 +47,9 @@ python -m autost.groups                      # after --attribution: totals for g
 #    -> <data_root>/evaluation/attribution_groups.csv
 python -m autost.ablation                    # management inputs set to 0 (roads kept / roads too)
 #    -> <data_root>/evaluation/ablation_per_fold.csv, ablation_summary.csv
+python -m autost.review_checks               # scores by gap to the next perimeter (1, 2, 3+ days)
+#                                              and a distance-only baseline ("burns if within d cells")
+#    -> <data_root>/evaluation/gap_per_fold.csv, distance_baseline.csv, gap_summary.csv
 
 # 2. Or train the 10 models yourself (about 10 h on one RTX 5000 Ada; resumable)
 #    Set training.out_dir in configs/autost.yaml to a new folder first, or the
@@ -88,6 +91,7 @@ epoch, its threshold and its validation scores.
 | `autost/evaluate.py` | test scores per fold and pooled; optional channel attribution |
 | `autost/groups.py` | attribution totals for groups of correlated channels |
 | `autost/ablation.py` | test scores with the management-related inputs set to 0 |
+| `autost/review_checks.py` | test scores by gap to the next perimeter; a distance-only baseline |
 | `autost/figures.py` | the paper's figures 3-9 from a finished run |
 
 ## Citation
